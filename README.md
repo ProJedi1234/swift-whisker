@@ -220,6 +220,13 @@ cd swift-whisker
 swift run Examples
 ```
 
+The default example is an inline form. Two fullscreen examples exercise incremental rendering:
+
+- `swift run Examples transfers` animates four simulated file transfers. Press Space to pause or resume, **d** to hide or restore the details, and **q** to quit. Resize the terminal while paused to check that the full view returns.
+- `swift run Examples label` edits a recording label with a live preview. Tab between fields, replace Tokyo with 東京, then use the arrow keys and Backspace to check cursor placement and trailing blanks. Press Esc to quit.
+
+Fullscreen views repaint on entry, resize and resume. Between repaints Whisker writes only changed cells and erases removed content. Keep other output off the same terminal while a fullscreen app is running.
+
 ## Running Tests
 
 ```bash
