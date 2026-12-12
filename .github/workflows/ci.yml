@@ -31,7 +31,8 @@ jobs:
           ghcr.io/realm/swiftlint:0.62.2
 
   test:
-    runs-on: ubuntu-latest
+    # setup-swift v2 rejects Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v6
