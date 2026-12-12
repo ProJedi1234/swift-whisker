@@ -38,6 +38,7 @@ public final class Application {
     let stateLock = NSLock()
 
     private let viewBuilder = NodeViewBuilder()
+    var fullscreenRenderer = FullscreenRenderer()
     let inlineRenderer = InlineRenderer()
 
     public init<V: View>(
@@ -65,6 +66,7 @@ public final class Application {
 
         do {
             try backend.setup()
+            fullscreenRenderer = FullscreenRenderer()
             isRunning = true
             rebuild()
             render()
@@ -128,7 +130,7 @@ public final class Application {
             }
             needsRender = handleEvents(inputParser.flushExpired(at: inputClock.now)) || needsRender
 
-            if updateScheduled {
+            if updateScheduled || (backend.renderMode == .fullscreen && fullscreenRenderer.size != backend.size) {
                 updateScheduled = false
                 rebuild()
                 render()
@@ -402,29 +404,15 @@ public final class Application {
 
         switch backend.renderMode {
         case .fullscreen:
-            renderFullscreen(buffer)
+            fullscreenRenderer.render(buffer, bounds: root.frame.size, backend: backend, cursor: focusedCursor)
         case .inline:
             inlineRenderer.render(buffer, backend: backend, focusedNode: focusedNode)
         }
     }
 
-    private func renderFullscreen(_ buffer: RenderBuffer) {
-        backend.clearScreen()
-        backend.write(buffer.commands)
-        positionCursorAtFocus()
-
-        backend.flush()
-    }
-
-    private func positionCursorAtFocus() {
-        if let focused = focusedNode,
-           focused[.getText] != nil {
-            let cursorX = focused.frame.x + textInputCursorColumn(for: focused)
-            backend.moveCursor(to: Position(x: cursorX, y: focused.frame.y))
-            backend.setCursorVisible(true)
-        } else {
-            backend.setCursorVisible(false)
-        }
+    private var focusedCursor: Position? {
+        guard let focused = focusedNode, focused[.getText] != nil else { return nil }
+        return Position(x: focused.frame.x + textInputCursorColumn(for: focused), y: focused.frame.y)
     }
 
     private func renderNode(_ node: Node, into buffer: inout RenderBuffer) {

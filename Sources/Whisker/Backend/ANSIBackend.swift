@@ -159,6 +159,8 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
     }
 
     public func clearScreen() {
+        // Erase uses the current background on terminals with BCE.
+        appendToBuffer(ANSI.reset)
         appendToBuffer(ANSI.clearScreen)
         appendToBuffer(ANSI.moveTo(.zero))
     }
