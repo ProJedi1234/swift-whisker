@@ -38,6 +38,16 @@ final class FullscreenRendererTests: XCTestCase {
                                      + ANSI.moveTo(.zero) + ANSI.style(.default) + "東"))
     }
 
+    func testNarrowReplacementDoesNotColorTheTrailingCell() {
+        let blue = Style().background(.blue)
+        let bytes = output { backend in
+            renderer.render(line("東"), bounds: backend.size, backend: backend, cursor: nil)
+            renderer.render(line("a", style: blue), bounds: backend.size, backend: backend, cursor: nil)
+        }
+        XCTAssertTrue(bytes.hasSuffix(ANSI.moveTo(.zero) + ANSI.style(.default) + " "
+                                     + ANSI.moveTo(.zero) + ANSI.style(blue) + "a"))
+    }
+
     func testCursorMovesWithoutChangingTextAndRestoresAfterPaint() {
         let backend = TestBackend()
         renderer.render(line("abc"), bounds: backend.size, backend: backend, cursor: nil)

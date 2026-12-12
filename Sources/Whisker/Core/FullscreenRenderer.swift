@@ -26,9 +26,7 @@ struct FullscreenRenderer {
 
         // The backend sorts each batch. Erase first so an old trailing cell can't
         // overwrite the right half of a new wide glyph.
-        let removed = previous.keys.compactMap { point in
-            frame[point] == nil ? RenderCommand(position: point, cell: .empty) : nil
-        }
+        let removed = erasures(before: frame)
         let replayRows = overlappingRows(wide, in: frame)
         let changed = frame.compactMap { point, cell -> RenderCommand? in
             guard previous[point] != cell || replayRows.contains(point.y) else { return nil }
@@ -45,6 +43,16 @@ struct FullscreenRenderer {
         }
         cursor = target
         backend.flush()
+    }
+
+    private func erasures(before frame: [Position: Cell]) -> [RenderCommand] {
+        previous.compactMap { point, old -> RenderCommand? in
+            // A narrow overwrite can give the trailing half the new background.
+            if let new = frame[point] {
+                guard old.char != new.char, terminalCellWidth(old.char) > terminalCellWidth(new.char) else { return nil }
+            }
+            return RenderCommand(position: point, cell: .empty)
+        }
     }
 
     private func overlappingRows(_ wide: [Position], in frame: [Position: Cell]) -> Set<Int> {
