@@ -47,6 +47,7 @@ extension Application {
 
             // Execution continues here only after SIGCONT resumes the process.
             try backend.setup()
+            fullscreenRenderer = FullscreenRenderer()
             inlineRenderer.reset()
             rebuild()
             render()

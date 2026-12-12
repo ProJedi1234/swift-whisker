@@ -151,8 +151,11 @@ struct FormView: View {
     }
 }
 
-let app = Application(mode: .inline) {
-    FormView()
+switch CommandLine.arguments.dropFirst().first {
+case "transfers":
+    try Application { TransferDemo() }.run()
+case "label":
+    try Application { LabelDemo() }.run()
+default:
+    try Application(mode: .inline) { FormView() }.run()
 }
-
-try app.run()
