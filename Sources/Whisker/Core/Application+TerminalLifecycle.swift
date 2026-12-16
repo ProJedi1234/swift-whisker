@@ -9,6 +9,7 @@ extension Application {
     func setupTerminal() throws {
         if let ansi = backend as? ANSIBackend {
             try ansi.setup(reportAppearance: true)
+            resetTerminalInput()
         } else {
             try backend.setup()
         }

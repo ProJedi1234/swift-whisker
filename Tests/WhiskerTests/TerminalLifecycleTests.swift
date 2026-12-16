@@ -147,6 +147,24 @@ final class TerminalLifecycleTests: XCTestCase {
         _ = try readUntil(light ? "DAY" : "NIGHT", from: fixture.controller)
     }
 
+    func testResumeAcceptsBackgroundWithoutAnotherPreference() throws {
+        let fixture = try spawn(mode: "appearance")
+        defer { forceCleanup(fixture) }
+
+        let light = try readUntil("-ready", from: fixture.controller).contains("DAY")
+        try writeInput(light ? "\u{1b}[?997;1n" : "\u{1b}[?997;2n", to: fixture.controller)
+        _ = try readUntil(light ? "NIGHT" : "DAY", from: fixture.controller)
+        XCTAssertEqual(kill(fixture.pid, SIGTSTP), 0)
+        _ = try readUntil("\u{1b}[?2031l", from: fixture.controller)
+        try assertCookedMode(fixture.controller)
+        XCTAssertEqual(kill(fixture.pid, SIGCONT), 0)
+        _ = try readUntil("-ready", from: fixture.controller)
+        try writeInput("\u{1b}]11;rgb:f/f/f\u{7}", to: fixture.controller)
+        _ = try readUntil(ANSIBackend.backgroundQuery, from: fixture.controller, timeout: 4)
+        try writeInput("\u{1b}]11;rgb:0/0/0\u{7}", to: fixture.controller)
+        _ = try readUntil("NIGHT", from: fixture.controller)
+    }
+
     func testBackgroundOnlyTerminalIsQueriedAgain() throws {
         let fixture = try spawn(mode: "appearance")
         defer { forceCleanup(fixture) }
