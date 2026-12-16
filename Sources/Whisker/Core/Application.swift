@@ -108,7 +108,7 @@ public final class Application {
     }
 
     private func refreshAppearance() {
-        guard backend is ANSIBackend else { return }
+        guard isRunning, backend is ANSIBackend else { return }
         let now = inputClock.now
         var scheme = inputParser.reportedScheme ?? inputParser.backgroundScheme
         if inputParser.reportedScheme == nil, nextAppearanceCheck.map({ now >= $0 }) ?? true {
