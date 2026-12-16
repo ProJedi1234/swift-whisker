@@ -6,6 +6,15 @@ import Darwin
 #endif
 
 extension Application {
+    func setupTerminal() throws {
+        if let ansi = backend as? ANSIBackend {
+            try ansi.setup(reportAppearance: true)
+            resetTerminalInput()
+        } else {
+            try backend.setup()
+        }
+    }
+
     func cleanupTerminal() throws {
         if backend.renderMode == .inline && inlineRenderer.lastRenderedLineCount > 0 {
             let rowsDown = (inlineRenderer.lastRenderedLineCount - 1) - inlineRenderer.lastCursorContentRow
@@ -46,7 +55,7 @@ extension Application {
             }
 
             // Execution continues here only after SIGCONT resumes the process.
-            try backend.setup()
+            try setupTerminal()
             fullscreenRenderer = FullscreenRenderer()
             inlineRenderer.reset()
             rebuild()

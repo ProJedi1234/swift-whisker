@@ -37,9 +37,19 @@ if argument == "input" {
     }
 }
 
+struct AppearanceView: View {
+    @Environment(\.colorScheme) var scheme
+
+    var body: some View {
+        Text(scheme == .light ? "DAY-ready" : "NIGHT-ready")
+    }
+}
+
 let mode: RenderMode = argument == "inline" ? .inline : .fullscreen
 let app: Application
-if argument == "mock" {
+if argument == "appearance" {
+    app = Application(mode: .inline) { AppearanceView() }
+} else if argument == "mock" {
     app = Application(mode: mode, backend: TestBackend()) { Text("lifecycle-ready") }
 } else {
     app = Application(mode: mode) { Text("lifecycle-ready") }

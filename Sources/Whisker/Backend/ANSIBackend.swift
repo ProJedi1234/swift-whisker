@@ -14,6 +14,9 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
     private var originalTermios: termios?
     private var outputBuffer = Data()
     private var rawModeEnabled = false
+    private var reportsAppearance = false
+    private var appearanceReplyDeadline: TimeInterval = 0
+    static let backgroundQuery = "\u{1b}]11;?\u{1b}\\"
     private var presentationEnabled = false
 
     public var renderMode: RenderMode = .fullscreen
@@ -73,6 +76,10 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
     }
 
     public func setup() throws {
+        try setup(reportAppearance: false)
+    }
+
+    func setup(reportAppearance: Bool) throws {
         guard !presentationEnabled else { return }
 
         if !rawModeEnabled {
@@ -115,13 +122,30 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
 
         appendToBuffer(ANSI.bracketedPasteOn)
         appendToBuffer(ANSI.cursorHide)
+        reportsAppearance = reportAppearance && isatty(output.fileDescriptor) == 1
+        if reportsAppearance {
+            appendToBuffer("\u{1b}[?2031h\u{1b}[?996n")
+            queryBackground()
+        } else {
+            flush()
+        }
+    }
+
+    func queryBackground() {
+        guard reportsAppearance else { return }
+        appendToBuffer(Self.backgroundQuery)
         flush()
+        appearanceReplyDeadline = ProcessInfo.processInfo.systemUptime + 0.05
     }
 
     public func teardown() throws {
         var firstError: Error?
 
         if presentationEnabled {
+            if reportsAppearance {
+                appendToBuffer("\u{1b}[?2031l")
+                reportsAppearance = false
+            }
             appendToBuffer(ANSI.bracketedPasteOff)
             appendToBuffer(ANSI.cursorShow)
 
@@ -138,6 +162,10 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
         }
 
         if rawModeEnabled, var original = originalTermios {
+            // Let TCSAFLUSH discard late replies while input is still raw. Unsupported
+            // queries never answer, so only allow the remainder of the reply window.
+            let remaining = appearanceReplyDeadline - ProcessInfo.processInfo.systemUptime
+            if remaining > 0 { Thread.sleep(forTimeInterval: remaining) }
             if tcsetattr(STDIN_FILENO, TCSAFLUSH, &original) == 0 {
                 rawModeEnabled = false
             } else {

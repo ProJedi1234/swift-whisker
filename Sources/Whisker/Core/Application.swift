@@ -26,6 +26,7 @@ public final class Application {
     /// stops polling a descriptor that would otherwise wake `poll()` forever. See
     /// `waitForActivity`.
     private var stdinOpen = true
+    private var nextAppearanceCheck: ContinuousClock.Instant?
     private var inputParser: InputParser
     private let inputClock = ContinuousClock()
     /// Number of animated views (e.g. `ActivityIndicator`) in the current tree.
@@ -65,9 +66,10 @@ public final class Application {
         var pendingError: Error?
 
         do {
-            try backend.setup()
+            try setupTerminal()
             fullscreenRenderer = FullscreenRenderer()
             isRunning = true
+            refreshAppearance()
             rebuild()
             render()
             try runLoop(signalCoordinator: signalCoordinator)
@@ -105,6 +107,32 @@ public final class Application {
         rootNode?.cancelTasksRecursively()
     }
 
+    func resetTerminalInput() {
+        // Setup flushes the tty, so partial input and appearance reports belong to the old session.
+        inputParser = InputParser(escapeTimeout: inputParser.escapeTimeout)
+        nextAppearanceCheck = nil
+        refreshAppearance()
+    }
+
+    private func refreshAppearance() {
+        guard isRunning, let ansi = backend as? ANSIBackend else { return }
+        let now = inputClock.now
+        var scheme = inputParser.reportedScheme ?? inputParser.backgroundScheme
+        if inputParser.reportedScheme == nil, nextAppearanceCheck.map({ now >= $0 }) ?? true {
+            nextAppearanceCheck = now.advanced(by: .seconds(2))
+            if scheme == nil {
+                scheme = .system
+            } else if stdinOpen {
+                // Only poll terminals that answered OSC 11 but lack live notifications.
+                ansi.queryBackground()
+            }
+        }
+        if let scheme, scheme != viewBuilder.rootEnvironment.colorScheme {
+            viewBuilder.rootEnvironment.colorScheme = scheme
+            if rootNode != nil { scheduleUpdate() }
+        }
+    }
+
     private func runLoop(signalCoordinator: SignalCoordinator) throws {
         while isRunning {
             var needsRender = false
@@ -130,6 +158,7 @@ public final class Application {
             }
             needsRender = handleEvents(inputParser.flushExpired(at: inputClock.now)) || needsRender
 
+            refreshAppearance()
             if updateScheduled || (backend.renderMode == .fullscreen && fullscreenRenderer.size != backend.size) {
                 updateScheduled = false
                 rebuild()
