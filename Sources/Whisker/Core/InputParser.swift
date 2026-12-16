@@ -29,6 +29,8 @@ struct InputParser {
     /// Hard limit on buffered paste bytes; overflow is truncated and discarded until the end marker.
     let maxPasteByteCount: Int
 
+    private(set) var reportedScheme: ColorScheme?
+    private(set) var backgroundScheme: ColorScheme?
     private var buffer: [UInt8] = []
     private var pasteBuffer: [UInt8]?
     /// True after `pasteBuffer` hits `maxPasteByteCount`; remaining paste bytes are dropped.
@@ -55,12 +57,25 @@ struct InputParser {
 
     mutating func flushExpired(at now: ContinuousClock.Instant) -> [TerminalEvent] {
         guard let deadline = nextDeadline, deadline <= now,
-              buffer.first == 0x1b, buffer.count == 1
-        else { return [] }
+              buffer.first == 0x1b else { return [] }
 
-        buffer.removeFirst()
-        nextDeadline = nil
-        return [.key(KeyEvent(key: .escape))]
+        defer {
+            buffer.removeAll(keepingCapacity: true)
+            nextDeadline = nil
+        }
+        return buffer.count == 1 ? [.key(KeyEvent(key: .escape))] : incompleteBackgroundEvents()
+    }
+
+    private static let backgroundPrefix = "\u{1b}]11;rgb:".utf8
+
+    private func incompleteBackgroundEvents() -> [TerminalEvent] {
+        // A partial prefix may still be Alt-] followed by ordinary text.
+        guard buffer.count < Self.backgroundPrefix.count else { return [] }
+        var events: [TerminalEvent] = [.key(KeyEvent(key: .char("]"), modifiers: .alt))]
+        if buffer.count > 2, let text = String(bytes: buffer.dropFirst(2), encoding: .utf8) {
+            events.append(.text(text))
+        }
+        return events
     }
 
     mutating func finish() -> [TerminalEvent] {
@@ -87,7 +102,10 @@ struct InputParser {
 
         guard !buffer.isEmpty else { return events }
 
-        if buffer[0] == 0x1b {
+        if buffer.starts(with: [0x1b, 0x5d]) {
+            // A partial reply must never become an Escape key on EOF.
+            events.append(contentsOf: incompleteBackgroundEvents())
+        } else if buffer[0] == 0x1b {
             events.append(.key(KeyEvent(key: .escape)))
             // A truncated CSI sequence is terminal protocol data, not user text.
             if buffer.count > 1, buffer[1] != UInt8(ascii: "[") {
@@ -194,12 +212,12 @@ struct InputParser {
             let sequence = Array(buffer[...finalIndex])
             buffer.removeFirst(finalIndex + 1)
 
-            if sequence == Self.bracketedPasteStart {
-                beginPasteMode()
-            } else if let event = event(forCSI: sequence) {
-                events.append(event)
-            }
+            handleCSI(sequence, into: &events)
             return true
+        }
+
+        if buffer[1] == UInt8(ascii: "]"), parseBackground(at: now) {
+            return nextDeadline == nil
         }
 
         switch decodeScalar(in: buffer.dropFirst()) {
@@ -222,6 +240,46 @@ struct InputParser {
         case .incomplete:
             return false
         }
+    }
+
+    private mutating func handleCSI(_ sequence: [UInt8], into events: inout [TerminalEvent]) {
+        if sequence == Self.bracketedPasteStart {
+            beginPasteMode()
+        } else if sequence.elementsEqual("\u{1b}[?997;1n".utf8) {
+            reportedScheme = .dark
+        } else if sequence.elementsEqual("\u{1b}[?997;2n".utf8) {
+            reportedScheme = .light
+        } else if let event = event(forCSI: sequence) {
+            events.append(event)
+        }
+    }
+
+    private mutating func parseBackground(at now: ContinuousClock.Instant) -> Bool {
+        let prefix = Self.backgroundPrefix
+        guard buffer.starts(with: prefix) || prefix.starts(with: buffer) else { return false }
+        // OSC 11 replies end in BEL or ST and may span multiple reads.
+        for index in buffer.indices.dropFirst(prefix.count).prefix(64) {
+            let byte = buffer[index]
+            guard byte == 7 || byte == 0x1b else { continue }
+            if byte == 0x1b && index + 1 == buffer.count { break }
+            let isST = byte == 0x1b && buffer[index + 1] == 0x5c
+            if byte == 7 || isST {
+                if let rgb = String(bytes: buffer[prefix.count..<index], encoding: .utf8),
+                   let scheme = ColorScheme.background(rgb) {
+                    backgroundScheme = scheme
+                }
+                buffer.removeFirst(index + (isST ? 2 : 1))
+            } else {
+                buffer.removeFirst(index)
+            }
+            return true
+        }
+        if buffer.count > prefix.count + 64 {
+            buffer.removeFirst(prefix.count + 64)
+        } else {
+            nextDeadline = now.advanced(by: buffer.count == 2 ? escapeTimeout : .milliseconds(500))
+        }
+        return true
     }
 
     private func csiFinalIndex() -> Int? {

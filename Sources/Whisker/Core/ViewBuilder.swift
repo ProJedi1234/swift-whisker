@@ -1,11 +1,13 @@
 import Foundation
 
 final class NodeViewBuilder {
+    var rootEnvironment = EnvironmentValues()
+
     func buildNode(from view: any View, existing: Node? = nil) -> Node {
         let node = Node(viewType: type(of: view))
 
         let previousNode = NodeContext.current
-        node.environment = previousNode?.environment ?? EnvironmentValues()
+        node.environment = previousNode?.environment ?? rootEnvironment
         NodeContext.current = node
         defer { NodeContext.current = previousNode }
 

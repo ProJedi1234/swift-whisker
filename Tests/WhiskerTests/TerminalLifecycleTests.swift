@@ -41,6 +41,8 @@ final class TerminalLifecycleTests: XCTestCase {
 
         let output = try readUntil("double-teardown-complete", from: fixture.controller)
         XCTAssertEqual(output.components(separatedBy: "\u{1b}[?2004h").count - 1, 1)
+        XCTAssertFalse(output.contains("\u{1b}[?2031"))
+        XCTAssertFalse(output.contains(ANSIBackend.backgroundQuery))
         XCTAssertEqual(output.components(separatedBy: "\u{1b}[?2004l").count - 1, 1)
         XCTAssertEqual(output.components(separatedBy: "\u{1b}[?25h").count - 1, 1)
         XCTAssertEqual(output.components(separatedBy: "\u{1b}[?1049l").count - 1, 1)
@@ -71,6 +73,7 @@ final class TerminalLifecycleTests: XCTestCase {
         output += try readUntil("\u{1b}[?1049l", from: fixture.controller)
 
         XCTAssertTrue(output.contains("\u{1b}[?25h"))
+        XCTAssertTrue(output.contains("\u{1b}[?2031l"))
         XCTAssertTrue(output.contains("\u{1b}[?2004l"))
         XCTAssertTrue(output.contains("\u{1b}[0m"))
         try assertCookedMode(fixture.controller)
@@ -128,6 +131,37 @@ final class TerminalLifecycleTests: XCTestCase {
         let output = try readUntil("ab", from: fixture.controller)
 
         XCTAssertTrue(output.contains("ab"))
+    }
+
+    func testAppearanceChangesWhileIdle() throws {
+        let fixture = try spawn(mode: "appearance")
+        defer { forceCleanup(fixture) }
+
+        let startup = try readUntil("-ready", from: fixture.controller)
+        XCTAssertTrue(startup.contains("\u{1b}[?2031h\u{1b}[?996n"))
+        XCTAssertTrue(startup.contains(ANSIBackend.backgroundQuery))
+        let light = startup.contains("DAY")
+        try writeInput(light ? "\u{1b}[?997;1n" : "\u{1b}[?997;2n", to: fixture.controller)
+        _ = try readUntil(light ? "NIGHT" : "DAY", from: fixture.controller)
+        try writeInput(light ? "\u{1b}[?997;2n" : "\u{1b}[?997;1n", to: fixture.controller)
+        _ = try readUntil(light ? "DAY" : "NIGHT", from: fixture.controller)
+    }
+
+    func testBackgroundOnlyTerminalIsQueriedAgain() throws {
+        let fixture = try spawn(mode: "appearance")
+        defer { forceCleanup(fixture) }
+
+        let startup = try readUntil("-ready", from: fixture.controller)
+        let light = startup.contains("DAY")
+        let black = "\u{1b}]11;rgb:00/00/00\u{7}"
+        let white = "\u{1b}]11;rgb:ff/ff/ff\u{7}"
+        try writeInput(light ? black : white, to: fixture.controller)
+        let redraw = try readUntil(light ? "NIGHT" : "DAY", from: fixture.controller)
+        if !redraw.contains(ANSIBackend.backgroundQuery) {
+            _ = try readUntil(ANSIBackend.backgroundQuery, from: fixture.controller, timeout: 5)
+        }
+        try writeInput(light ? white : black, to: fixture.controller)
+        _ = try readUntil(light ? "DAY" : "NIGHT", from: fixture.controller)
     }
 
     private func spawn(mode: String) throws -> Fixture {

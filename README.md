@@ -139,6 +139,22 @@ let app = Application(mode: .inline) {
 try app.run()
 ```
 
+## Adapting to light and dark terminals
+
+Read the color scheme inside a view's body. Whisker rebuilds the view when the scheme changes, even while the keyboard is idle.
+
+```swift
+struct Status: View {
+    @Environment(\.colorScheme) var scheme
+
+    var body: some View {
+        Text("Ready").foregroundColor(scheme == .light ? .hex(0x006B55) : .green)
+    }
+}
+```
+
+The ANSI backend asks for [color preference notifications](https://contour-terminal.org/vt-extensions/color-palette-update-notifications/) and the terminal background (OSC 11). A reported preference takes priority. If only the background query succeeds, Whisker checks it every two seconds. While neither answer is available, Whisker follows macOS appearance or returns `.unknown` on Linux. The first frame may use this fallback while the terminal replies. Test backends default to `.unknown`.
+
 ## Rendering Somewhere Other Than stdout
 
 A CLI whose stdout is captured — `url=$(mytool publish page.html)` — cannot also paint

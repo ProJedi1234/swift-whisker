@@ -14,6 +14,8 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
     private var originalTermios: termios?
     private var outputBuffer = Data()
     private var rawModeEnabled = false
+    private var reportsAppearance = false
+    static let backgroundQuery = "\u{1b}]11;?\u{1b}\\"
     private var presentationEnabled = false
 
     public var renderMode: RenderMode = .fullscreen
@@ -73,6 +75,10 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
     }
 
     public func setup() throws {
+        try setup(reportAppearance: false)
+    }
+
+    func setup(reportAppearance: Bool) throws {
         guard !presentationEnabled else { return }
 
         if !rawModeEnabled {
@@ -114,6 +120,10 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
         }
 
         appendToBuffer(ANSI.bracketedPasteOn)
+        reportsAppearance = reportAppearance && isatty(output.fileDescriptor) == 1
+        if reportsAppearance {
+            appendToBuffer("\u{1b}[?2031h\u{1b}[?996n" + Self.backgroundQuery)
+        }
         appendToBuffer(ANSI.cursorHide)
         flush()
     }
@@ -122,6 +132,10 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
         var firstError: Error?
 
         if presentationEnabled {
+            if reportsAppearance {
+                appendToBuffer("\u{1b}[?2031l")
+                reportsAppearance = false
+            }
             appendToBuffer(ANSI.bracketedPasteOff)
             appendToBuffer(ANSI.cursorShow)
 
