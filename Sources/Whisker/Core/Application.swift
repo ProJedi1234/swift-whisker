@@ -27,6 +27,7 @@ public final class Application {
     /// `waitForActivity`.
     private var stdinOpen = true
     private var nextAppearanceCheck: ContinuousClock.Instant?
+    private var lastReportedScheme: ColorScheme?
     private var inputParser: InputParser
     private let inputClock = ContinuousClock()
     /// Number of animated views (e.g. `ActivityIndicator`) in the current tree.
@@ -117,13 +118,18 @@ public final class Application {
     private func refreshAppearance() {
         guard isRunning, let ansi = backend as? ANSIBackend else { return }
         let now = inputClock.now
-        var scheme = inputParser.reportedScheme ?? inputParser.backgroundScheme
-        if inputParser.reportedScheme == nil, nextAppearanceCheck.map({ now >= $0 }) ?? true {
+        if inputParser.reportedScheme != lastReportedScheme {
+            lastReportedScheme = inputParser.reportedScheme
+            nextAppearanceCheck = nil
+        }
+        // Ghostty reports a light preference for a lone dark theme, so trust the actual background first.
+        var scheme = inputParser.backgroundScheme ?? inputParser.reportedScheme
+        if nextAppearanceCheck.map({ now >= $0 }) ?? true {
             nextAppearanceCheck = now.advanced(by: .seconds(2))
             if scheme == nil {
                 scheme = .system
-            } else if stdinOpen {
-                // Only poll terminals that answered OSC 11 but lack live notifications.
+            } else if inputParser.backgroundScheme != nil, stdinOpen {
+                // Only poll terminals that have answered OSC 11.
                 ansi.queryBackground()
             }
         }
