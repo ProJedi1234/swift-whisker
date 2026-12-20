@@ -165,6 +165,25 @@ final class TerminalLifecycleTests: XCTestCase {
         _ = try readUntil("NIGHT", from: fixture.controller)
     }
 
+    func testBackgroundOutranksContradictoryPreference() throws {
+        let fixture = try spawn(mode: "appearance")
+        defer { forceCleanup(fixture) }
+
+        let light = try readUntil("-ready", from: fixture.controller).contains("DAY")
+        let black = "\u{1b}]11;rgb:00/00/00\u{7}"
+        let white = "\u{1b}]11;rgb:ff/ff/ff\u{7}"
+        let preferLight = "\u{1b}[?997;2n"
+        let preferDark = "\u{1b}[?997;1n"
+        try writeInput((light ? black : white) + (light ? preferLight : preferDark), to: fixture.controller)
+        _ = try readUntil(light ? "NIGHT" : "DAY", from: fixture.controller)
+
+        // A preference change must ask again at once, well before the two-second poll.
+        try writeInput(light ? preferDark : preferLight, to: fixture.controller)
+        _ = try readUntil(ANSIBackend.backgroundQuery, from: fixture.controller, timeout: 1)
+        try writeInput(light ? white : black, to: fixture.controller)
+        _ = try readUntil(light ? "DAY" : "NIGHT", from: fixture.controller)
+    }
+
     func testBackgroundOnlyTerminalIsQueriedAgain() throws {
         let fixture = try spawn(mode: "appearance")
         defer { forceCleanup(fixture) }

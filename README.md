@@ -153,7 +153,7 @@ struct Status: View {
 }
 ```
 
-The ANSI backend asks for [color preference notifications](https://contour-terminal.org/vt-extensions/color-palette-update-notifications/) and the terminal background (OSC 11). A reported preference takes priority. If only the background query succeeds, Whisker checks it every two seconds. While neither answer is available, Whisker follows macOS appearance or returns `.unknown` on Linux. The first frame may use this fallback while the terminal replies. Test backends default to `.unknown`.
+The ANSI backend asks for [color preference notifications](https://contour-terminal.org/vt-extensions/color-palette-update-notifications/) and the terminal background (OSC 11). The background takes priority, because a terminal can report a light preference while showing a dark theme. Whisker checks it again every two seconds and as soon as the preference changes. If only the preference is available, Whisker uses that. While neither answer is available, Whisker follows macOS appearance or returns `.unknown` on Linux. The first frame may use this fallback while the terminal replies. Test backends default to `.unknown`.
 
 ## Rendering Somewhere Other Than stdout
 
