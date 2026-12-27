@@ -1,6 +1,7 @@
 /// Buffer that collects render commands
 public struct RenderBuffer {
     public var commands: [RenderCommand] = []
+    var scrollRegions: [ScrollRegion] = []
 
     public init() {}
 

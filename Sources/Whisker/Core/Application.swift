@@ -29,6 +29,9 @@ public final class Application {
     private var nextAppearanceCheck: ContinuousClock.Instant?
     private var lastReportedScheme: ColorScheme?
     private var inputParser: InputParser
+    var smoothScrollRegionLimit: Int { inputParser.smoothScrollSupport.regionLimit }
+    /// The scroll view that the current trackpad gesture is moving.
+    var scrollTarget: ScrollState?
     private let inputClock = ContinuousClock()
     /// Number of animated views (e.g. `ActivityIndicator`) in the current tree.
     /// When non-zero, the run loop keeps scheduling redraws.
@@ -39,7 +42,7 @@ public final class Application {
     /// against the single-threaded rebuild pass. Uncontended in the common synchronous case.
     let stateLock = NSLock()
 
-    private let viewBuilder = NodeViewBuilder()
+    let viewBuilder = NodeViewBuilder()
     var fullscreenRenderer = FullscreenRenderer()
     let inlineRenderer = InlineRenderer()
 
@@ -72,6 +75,7 @@ public final class Application {
             isRunning = true
             refreshAppearance()
             rebuild()
+            refreshScrollSupport()
             render()
             try runLoop(signalCoordinator: signalCoordinator)
         } catch {
@@ -165,6 +169,7 @@ public final class Application {
             needsRender = handleEvents(inputParser.flushExpired(at: inputClock.now)) || needsRender
 
             refreshAppearance()
+            refreshScrollSupport()
             if updateScheduled || (backend.renderMode == .fullscreen && fullscreenRenderer.size != backend.size) {
                 updateScheduled = false
                 rebuild()
@@ -316,8 +321,8 @@ public final class Application {
                 layout(root, in: Rect(origin: .zero, size: size))
             }
             return true
-        case .mouse:
-            return false // TODO: Implement mouse event handling
+        case .mouse(let mouseEvent):
+            return handleMouse(mouseEvent)
         }
     }
 
@@ -332,6 +337,7 @@ public final class Application {
             } else {
                 FocusManager.moveFocusNext(root: rootNode, focusedIndex: &focusedIndex, focusedNode: &focusedNode)
             }
+            revealFocusedNode()
             return true
         case .escape:
             // An unconsumed escape is dropped.
@@ -435,28 +441,21 @@ public final class Application {
         guard let root = rootNode else { return }
 
         var buffer = RenderBuffer()
-        renderNode(root, into: &buffer)
+        renderNode(root, rows: Int.min..<Int.max, into: &buffer)
 
         switch backend.renderMode {
         case .fullscreen:
-            fullscreenRenderer.render(buffer, bounds: root.frame.size, backend: backend, cursor: focusedCursor)
+            let bounds = root.frame.size
+            fullscreenRenderer.render(
+                buffer,
+                regions: usableRegions(in: buffer, bounds: bounds),
+                bounds: bounds,
+                backend: backend,
+                cursor: focusedCursor
+            )
         case .inline:
-            inlineRenderer.render(buffer, backend: backend, focusedNode: focusedNode)
-        }
-    }
-
-    private var focusedCursor: Position? {
-        guard let focused = focusedNode, focused[.getText] != nil else { return nil }
-        return Position(x: focused.frame.x + textInputCursorColumn(for: focused), y: focused.frame.y)
-    }
-
-    private func renderNode(_ node: Node, into buffer: inout RenderBuffer) {
-        if let renderFn = node.render {
-            renderFn(node.frame, &buffer)
-        }
-
-        for child in node.children {
-            renderNode(child, into: &buffer)
+            let isVisible = focusedNode.map { $0.isVisibleInScrollViews(at: $0.frame.origin) } ?? false
+            inlineRenderer.render(buffer, backend: backend, focusedNode: isVisible ? focusedNode : nil)
         }
     }
 }

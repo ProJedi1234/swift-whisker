@@ -70,13 +70,23 @@ public struct VStackLayout: Layout {
 
     public func placeChildren(in bounds: Rect, children: [LayoutChild]) {
         var y = bounds.y
+        let unconstrained = ProposedSize(width: .atMost(bounds.width), height: .unconstrained)
+        let sizes = children.map { $0.node.fillsHeight ? nil : $0.sizeThatFits(unconstrained) }
+        var fillersLeft = sizes.filter { $0 == nil }.count
+        var heightLeft = sizes.reduce(bounds.height - spacing * (children.count - 1)) { $0 - ($1?.height ?? 0) }
 
-        for child in children {
-            let childSize = child.sizeThatFits(
-                ProposedSize(
+        for (child, fixedSize) in zip(children, sizes) {
+            let childSize: Size
+            if let fixedSize {
+                childSize = fixedSize
+            } else {
+                childSize = child.sizeThatFits(ProposedSize(
                     width: .atMost(bounds.width),
-                    height: .unconstrained
+                    height: .atMost(max(0, heightLeft / fillersLeft))
                 ))
+                heightLeft -= childSize.height
+                fillersLeft -= 1
+            }
 
             let x: Int
             switch alignment {

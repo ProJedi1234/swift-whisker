@@ -15,6 +15,7 @@ enum NodeStorageKey {
     static let action = NodeKey<() -> Void>("_action")
     static let label = NodeKey<String>("_label")
     static let placeChildren = NodeKey<(Rect) -> Void>("_placeChildren")
+    static let scrollState = NodeKey<ScrollState>("_scrollState")
 }
 
 struct NodeKey<Value> {
@@ -43,4 +44,5 @@ extension NodeKey {
     static var action: NodeKey<() -> Void> { NodeStorageKey.action }
     static var label: NodeKey<String> { NodeStorageKey.label }
     static var placeChildren: NodeKey<(Rect) -> Void> { NodeStorageKey.placeChildren }
+    static var scrollState: NodeKey<ScrollState> { NodeStorageKey.scrollState }
 }

@@ -32,6 +32,10 @@ public final class Node {
     /// `.onKeyPress {}`, `.focusable()`) that adopt their child's size and
     /// render nothing of their own.
     var isPassthrough: Bool = false
+
+    /// True for a scroll view and everything containing one. A vertical stack
+    /// gives these children the height its other children leave over.
+    var fillsHeight: Bool = false
     var render: ((Rect, inout RenderBuffer) -> Void)?
     var layout: ((ProposedSize, [Node]) -> (Size, [(Node, Rect)]))?
 
@@ -62,6 +66,7 @@ public final class Node {
     func addChild(_ child: Node) {
         child.parent = self
         children.append(child)
+        if child.fillsHeight { fillsHeight = true }
     }
 
     func removeAllChildren() {
