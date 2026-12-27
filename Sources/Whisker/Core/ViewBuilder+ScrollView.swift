@@ -48,7 +48,10 @@ extension NodeViewBuilder {
 
         node[.placeChildren] = { [weak node] bounds in
             guard let node = node, let content = node.children.first else { return }
-            let viewport = Rect(x: bounds.x, y: bounds.y, width: max(0, bounds.width - gutter), height: bounds.height)
+            // A root view is placed in the whole screen without being measured first.
+            let height = min(bounds.height, limit)
+            node.frame.size.height = height
+            let viewport = Rect(x: bounds.x, y: bounds.y, width: max(0, bounds.width - gutter), height: height)
             let size = LayoutChild(node: content).sizeThatFits(ProposedSize(
                 width: .atMost(viewport.width),
                 height: .unconstrained

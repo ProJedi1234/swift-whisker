@@ -102,9 +102,22 @@ final class TerminalLifecycleTests: XCTestCase {
         let fixture = try spawn(mode: "scroll")
         defer { forceCleanup(fixture) }
         _ = try readUntil("scroll-ready 3", from: fixture.controller)
+        try assertLateReportsAreDiscarded(fixture)
+    }
+
+    func testLateReportsAreDiscardedAfterTheScrollViewIsGone() throws {
+        let fixture = try spawn(mode: "scroll-removed")
+        defer { forceCleanup(fixture) }
+        _ = try readUntil(ANSI.scrollReportingOn, from: fixture.controller)
+        try writeInput("\r", to: fixture.controller)
+        _ = try readUntil(ANSI.scrollReportingOff, from: fixture.controller)
+        try assertLateReportsAreDiscarded(fixture)
+    }
+
+    private func assertLateReportsAreDiscarded(_ fixture: Fixture) throws {
         // Suspending leaves through the same teardown as quitting, but keeps the PTY open.
         XCTAssertEqual(kill(fixture.pid, SIGTSTP), 0)
-        _ = try readUntil(ANSI.scrollReportingOff, from: fixture.controller)
+        _ = try readUntil(ANSI.alternateScreenOff, from: fixture.controller)
 
         // A slow link delivers momentum well after the app asked it to stop.
         for _ in 0..<4 {
@@ -114,9 +127,11 @@ final class TerminalLifecycleTests: XCTestCase {
         try writeInput("\u{1b}[?62;22", to: fixture.controller)
         usleep(20_000)
         try writeInput("c", to: fixture.controller)
-        try assertCookedMode(fixture.controller)
+        guard try assertCookedMode(fixture.controller) else { return }
 
         try writeInput("ls\n", to: fixture.controller)
+        var descriptor = pollfd(fd: fixture.terminal, events: Int16(POLLIN), revents: 0)
+        guard poll(&descriptor, 1, 1000) == 1 else { return XCTFail("The shell received nothing") }
         var line = [UInt8](repeating: 0, count: 256)
         let count = read(fixture.terminal, &line, line.count)
         XCTAssertEqual(String(bytes: line.prefix(max(0, count)), encoding: .utf8), "ls\n")
@@ -302,7 +317,10 @@ final class TerminalLifecycleTests: XCTestCase {
         }
     }
 
-    private func assertCookedMode(_ descriptor: Int32, file: StaticString = #filePath, line: UInt = #line) throws {
+    @discardableResult
+    private func assertCookedMode(
+        _ descriptor: Int32, file: StaticString = #filePath, line: UInt = #line
+    ) throws -> Bool {
         let deadline = Date().addingTimeInterval(1)
         var attributes = termios()
         repeat {
@@ -311,13 +329,14 @@ final class TerminalLifecycleTests: XCTestCase {
             }
             if attributes.c_lflag & tcflag_t(ICANON) != 0,
                attributes.c_lflag & tcflag_t(ECHO) != 0 {
-                return
+                return true
             }
             usleep(10_000)
         } while Date() < deadline
 
         XCTAssertNotEqual(attributes.c_lflag & tcflag_t(ICANON), 0, file: file, line: line)
         XCTAssertNotEqual(attributes.c_lflag & tcflag_t(ECHO), 0, file: file, line: line)
+        return false
     }
 
     private func assertRawModeWithSignals(_ descriptor: Int32, file: StaticString = #filePath, line: UInt = #line) throws {

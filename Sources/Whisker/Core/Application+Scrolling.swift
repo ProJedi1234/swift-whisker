@@ -1,3 +1,11 @@
+/// One trackpad gesture, from the first touch to the end of its momentum.
+struct ScrollGesture {
+    let origin: Position
+    /// The view it scrolls, known once it first moves. Holding on to the state
+    /// keeps a removed view's gesture from moving to a neighbour.
+    var target: ScrollState?
+}
+
 extension Application {
     // MARK: - Terminal support
 
@@ -22,7 +30,9 @@ extension Application {
 
     func handleMouse(_ event: MouseEvent) -> Bool {
         guard case .scroll(let delta) = event.kind else { return false }
-        if delta.phase != .continued { scrollTarget = nil }
+        var gesture = ScrollGesture(origin: event.position)
+        if delta.phase == .continued, let scrollGesture { gesture = scrollGesture }
+        scrollGesture = delta.phase == .none ? nil : gesture
 
         let isForward: Bool
         switch delta.amount {
@@ -33,9 +43,9 @@ extension Application {
 
         // A gesture and its momentum stay with the view they started on, even if
         // the pointer drifts off it.
-        guard let node = latchedScrollNode() ?? scrollNode(at: event.position, isForward: isForward),
-              let state = node[.scrollState] else { return false }
-        if delta.phase != .none { scrollTarget = state }
+        let target = gesture.target.map(scrollNode(for:)) ?? scrollNode(at: gesture.origin, isForward: isForward)
+        guard let node = target, let state = node[.scrollState] else { return false }
+        scrollGesture?.target = state
 
         let pixels: Double
         switch delta.amount {
@@ -47,11 +57,10 @@ extension Application {
         return true
     }
 
-    private func latchedScrollNode() -> Node? {
-        guard let scrollTarget else { return nil }
+    private func scrollNode(for state: ScrollState) -> Node? {
         var found: Node?
         rootNode?.traverse { node in
-            if node[.scrollState] === scrollTarget { found = node }
+            if node[.scrollState] === state { found = node }
         }
         return found
     }
@@ -145,7 +154,10 @@ extension Application {
             guard region.rect.intersection(screen) == region.rect else { return false }
             // Anything drawn over the region would be shifted along with it.
             let others = [buffer.commands[..<region.commands.lowerBound], buffer.commands[region.commands.upperBound...]]
-            return !others.joined().contains { region.rect.contains($0.position) }
+            return !others.joined().contains { command in
+                let cells = Rect(origin: command.position, size: Size(width: terminalCellWidth(command.cell.char), height: 1))
+                return region.rect.intersection(cells) != nil
+            }
         }
         return Array(usable.prefix(viewBuilder.scrollMetrics.maxRegions))
     }

@@ -237,7 +237,7 @@ VStack(alignment: .leading) {
 
 In terminals with kitty's [smooth scrolling protocol](https://github.com/kovidgoyal/kitty/blob/master/docs/smooth-scrolling-protocol.rst) (kitty 1.0 and its nightly builds), content follows the trackpad pixel by pixel, momentum included. Other terminals scroll by whole rows. Whisker asks the terminal at startup, so there is nothing to configure.
 
-- Page Up, Page Down, Home and End scroll while focus is on the scroll view or inside it. The arrow keys scroll it when nothing inside can take focus.
+- Page Up, Page Down, Home and End scroll while focus is on the scroll view or inside it, unless the focused control uses the key itself. Text fields use Home and End to move their cursor. The arrow keys scroll it when nothing inside can take focus.
 - Moving focus to a control that is out of sight scrolls it into view.
 - While a `ScrollView` is on screen, Whisker turns on mouse reporting, so selecting text needs the terminal's override key, usually Shift.
 - Inline apps leave the mouse to the terminal. Pass `maxHeight` there and scroll with the keyboard.

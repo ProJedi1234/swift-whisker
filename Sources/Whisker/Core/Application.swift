@@ -31,7 +31,7 @@ public final class Application {
     private var inputParser: InputParser
     var smoothScrollRegionLimit: Int { inputParser.smoothScrollSupport.regionLimit }
     /// The scroll view that the current trackpad gesture is moving.
-    var scrollTarget: ScrollState?
+    var scrollGesture: ScrollGesture?
     private let inputClock = ContinuousClock()
     /// Number of animated views (e.g. `ActivityIndicator`) in the current tree.
     /// When non-zero, the run loop keeps scheduling redraws.

@@ -71,9 +71,24 @@ public struct VStackLayout: Layout {
     public func placeChildren(in bounds: Rect, children: [LayoutChild]) {
         var y = bounds.y
         let unconstrained = ProposedSize(width: .atMost(bounds.width), height: .unconstrained)
-        let sizes = children.map { $0.node.fillsHeight ? nil : $0.sizeThatFits(unconstrained) }
+        var sizes = children.map { $0.node.fillsHeight ? nil : $0.sizeThatFits(unconstrained) }
         var fillersLeft = sizes.filter { $0 == nil }.count
         var heightLeft = sizes.reduce(bounds.height - spacing * (children.count - 1)) { $0 - ($1?.height ?? 0) }
+
+        // Settle the views that need less than an equal share, so the others get the rest.
+        var isSettled = fillersLeft < 2
+        while !isSettled, fillersLeft > 0 {
+            let share = max(0, (heightLeft + fillersLeft - 1) / fillersLeft)
+            isSettled = true
+            for index in children.indices where sizes[index] == nil {
+                let size = children[index].sizeThatFits(ProposedSize(width: .atMost(bounds.width), height: .atMost(share)))
+                guard size.height < share else { continue }
+                sizes[index] = size
+                heightLeft -= size.height
+                fillersLeft -= 1
+                isSettled = false
+            }
+        }
 
         for (child, fixedSize) in zip(children, sizes) {
             let childSize: Size

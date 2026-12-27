@@ -13,7 +13,8 @@ protocol _ScrollViewProtocol {
 /// included. Other terminals move it by whole rows.
 ///
 /// Page Up, Page Down, Home and End scroll whenever focus is on the scroll view
-/// or inside it. A scroll view with nothing focusable inside joins the focus
+/// or inside it, unless the focused control uses the key itself, as text fields
+/// do with Home and End. A scroll view with nothing focusable inside joins the focus
 /// ring itself, so the arrow keys scroll it too. Moving focus to a control that
 /// is out of sight scrolls it into view.
 ///

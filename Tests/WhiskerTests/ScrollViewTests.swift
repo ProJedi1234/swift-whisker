@@ -68,6 +68,28 @@ final class ScrollViewTests: XCTestCase {
         XCTAssertEqual(backend.allText(), "a 0\na 1\nb 0\nb 1\nb 2")
     }
 
+    func testHeightACappedScrollViewLeavesGoesToTheOthers() {
+        for height in [5, 8, 20] {
+            for cappedFirst in [true, false] {
+                let (app, _) = app(height: height) {
+                    VStack {
+                        if cappedFirst { ScrollView(maxHeight: 2) { numbered(30) } }
+                        ScrollView { numbered(30) }
+                        if !cappedFirst { ScrollView(maxHeight: 2) { numbered(30) } }
+                    }
+                }
+                var heights: [Int] = []
+                app.rootNode?.traverse { if let state = $0[.scrollState] { heights.append(state.viewport.height) } }
+                XCTAssertEqual(heights.sorted(), [2, height - 2])
+            }
+        }
+    }
+
+    func testMaxHeightLimitsAFullscreenRoot() {
+        let (_, backend) = app(height: 5) { ScrollView(maxHeight: 3, showsIndicators: false) { numbered(9) } }
+        XCTAssertEqual(backend.allText().trimmingCharacters(in: .whitespacesAndNewlines), "row 0\nrow 1\nrow 2")
+    }
+
     func testMaxHeightLimitsInlineOutput() {
         let backend = TestBackend(size: Size(width: 20, height: 24))
         let app = Application(mode: .inline, backend: backend) {
@@ -133,6 +155,36 @@ final class ScrollViewTests: XCTestCase {
         XCTAssertEqual(backend.text(atLine: 3), "b 1")
     }
 
+    func testGestureStartsWhereItBeganNotWhereItFirstMoved() {
+        let (app, backend) = app(height: 6) {
+            VStack(alignment: .leading) {
+                ScrollView(showsIndicators: false) { numbered(20, "a") }
+                ScrollView(showsIndicators: false) { numbered(20, "b") }
+            }
+        }
+        _ = scroll(app, .pixels(0), phase: .began)
+        XCTAssertTrue(scroll(app, .pixels(20), phase: .continued, at: Position(x: 0, y: 4)))
+        XCTAssertEqual(backend.text(atLine: 0), "a 1")
+        XCTAssertEqual(backend.text(atLine: 3), "b 0")
+    }
+
+    func testMomentumEndsWhenItsViewIsRemoved() {
+        var showsFirst = true
+        let (app, backend) = app(height: 6) {
+            VStack(alignment: .leading) {
+                if showsFirst { ScrollView(showsIndicators: false) { numbered(20, "a") } }
+                ScrollView(showsIndicators: false) { numbered(20, "b") }
+            }
+        }
+        XCTAssertTrue(scroll(app, .pixels(20), phase: .began))
+        showsFirst = false
+        app.rebuild()
+        for _ in 0..<3 { XCTAssertFalse(scroll(app, .pixels(20), phase: .continued)) }
+        XCTAssertEqual(backend.text(atLine: 0), "b 0")
+        XCTAssertTrue(scroll(app, .pixels(20), phase: .began))
+        XCTAssertEqual(backend.text(atLine: 0), "b 1")
+    }
+
     func testNestedScrollViewHandsOverAtItsEnd() {
         let (app, backend) = app(height: 5) {
             ScrollView(showsIndicators: false) {
@@ -180,60 +232,6 @@ final class ScrollViewTests: XCTestCase {
         XCTAssertTrue(backend.cursorVisible)
         _ = scroll(app, .rows(2))
         XCTAssertFalse(backend.cursorVisible)
-    }
-
-    // MARK: Mouse encodings
-
-    private func parse(_ text: String) -> [MouseEvent] {
-        var parser = InputParser()
-        return parser.feed(Array(text.utf8), at: ContinuousClock().now).compactMap {
-            if case .mouse(let event) = $0 { return event }
-            XCTFail("Unexpected \($0)")
-            return nil
-        }
-    }
-
-    private func delta(_ event: MouseEvent?) -> MouseEvent.ScrollDelta? {
-        guard case .scroll(let delta) = event?.kind else { return nil }
-        return delta
-    }
-
-    func testSGRWheelReports() {
-        let events = parse("\u{1b}[<64;3;4M\u{1b}[<69;1;1M\u{1b}[<0;1;1M\u{1b}[<0;1;1m\u{1b}[<66;1;1M")
-        XCTAssertEqual(events.count, 2)
-        XCTAssertEqual(delta(events[0]), .init(amount: .rows(-1), phase: .none))
-        XCTAssertEqual(events[0].position, Position(x: 2, y: 3))
-        XCTAssertEqual(delta(events[1])?.amount, .rows(1))
-        XCTAssertEqual(events[1].modifiers, .shift)
-    }
-
-    func testDetailedReportsFromTheKittySpec() {
-        let deltas = [
-            "4:109;10;5;95;83;0;1;9:520000;0;120;1:5000;1;0;0",
-            "4:112;10;5;95;83;0;1;9:830000;0;30:1;1:5000;1;0;0",
-            "4:113;10;5;95;83;0;1;12:0;0;0;2:1000;2;1;0",
-            "4:114;10;5;95;83;0;1;12:8000;0;42:1;2:1000;2;2;0",
-            "4:116;10;5;95;83;0;1;12:17000;0;35:1;2:1000;2;1;1"
-        ].map { delta(parse("\u{1b}[>\($0)M").first) }
-        XCTAssertEqual(deltas, [
-            .init(amount: .rows(5), phase: .none),
-            .init(amount: .rows(-1.25), phase: .none),
-            .init(amount: .pixels(0), phase: .began),
-            .init(amount: .pixels(-42), phase: .continued),
-            .init(amount: .pixels(-35), phase: .continued)
-        ])
-        XCTAssertTrue(parse("\u{1b}[>1:101;10;5;95;83;1;1;4:16000;1;1M").isEmpty)
-        XCTAssertTrue(parse("\u{1b}[>4;1M\u{1b}[>M\u{1b}[<M").isEmpty)
-    }
-
-    func testSmoothScrollingNeedsBothReplies() {
-        var parser = InputParser()
-        let now = ContinuousClock().now
-        for byte in "\u{1b}]2254;a=q:n=4\u{1b}\\".utf8 { XCTAssertTrue(parser.feed([byte], at: now).isEmpty) }
-        XCTAssertEqual(parser.smoothScrollSupport.regionLimit, 0)
-        let events = parser.feed(Array("\u{1b}]2254;P=0:a=q:e=s\u{7}q".utf8), at: now)
-        XCTAssertEqual(parser.smoothScrollSupport.regionLimit, 4)
-        guard events.count == 1, case .text("q") = events[0] else { return XCTFail("Lost adjacent input") }
     }
 
     // MARK: Smooth regions
@@ -334,6 +332,19 @@ final class ScrollViewTests: XCTestCase {
         app.renderNode(app.rootNode!, rows: Int.min..<Int.max, into: &buffer)
         XCTAssertEqual(buffer.scrollRegions.count, 1)
         XCTAssertTrue(app.usableRegions(in: buffer, bounds: Size(width: 20, height: 5)).isEmpty)
+    }
+
+    func testAWideCharacterReachingIntoTheRegionFallsBackToRows() {
+        let (app, _) = app(smooth: true) { ScrollView(showsIndicators: false) { numbered(40) } }
+        let region = ScrollRegion(rect: Rect(x: 2, y: 0, width: 5, height: 5), position: 0, cellHeight: cellHeight)
+        for (character, isUsable) in [("東", false), ("a", true)] {
+            var buffer = RenderBuffer()
+            buffer.draw(character, at: Position(x: 1, y: 1), style: Style())
+            var region = region
+            region.commands = 0..<0
+            buffer.scrollRegions = [region]
+            XCTAssertEqual(!app.usableRegions(in: buffer, bounds: Size(width: 20, height: 5)).isEmpty, isUsable)
+        }
     }
 
     func testRegionsAreRedefinedAfterMovingAndResizing() {

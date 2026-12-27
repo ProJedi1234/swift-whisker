@@ -6,7 +6,7 @@ enum MouseReport {
     /// Terminals send one report per row of travel, having already applied the
     /// user's scroll multiplier, so each report counts as a single row.
     static func sgr(_ parameters: Substring) -> MouseEvent? {
-        let values = parameters.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) }
+        let values = parameters.split(separator: ";", omittingEmptySubsequences: false).map(number)
         guard values.count == 3, let button = values[0], let x = values[1], let y = values[2] else { return nil }
         let modifierBits = button & 0b11100
         let rows: Double
@@ -30,18 +30,21 @@ enum MouseReport {
     /// https://sw.kovidgoyal.net/kitty/misc-protocol/#detailed-mouse-events
     static func detailed(_ parameters: Substring) -> MouseEvent? {
         let fields = parameters.split(separator: ";", omittingEmptySubsequences: false).map {
-            $0.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
+            $0.split(separator: ":", omittingEmptySubsequences: false).map(number)
         }
-        guard fields.count >= 14, fields[0].first == 4,
-              let x = fields[1].first, let y = fields[2].first,
-              let modifierField = fields[6].first,
-              let magnitude = fields[9].first,
-              let unit = fields[10].first, let phaseField = fields[12].first, let flags = fields[13].first
+        guard fields.count >= 14, fields[0][0] == 4,
+              let x = fields[1][0], let y = fields[2][0],
+              let modifierField = fields[6][0],
+              let magnitude = fields[9][0], let sign = fields[9].count > 1 ? fields[9][1] : 0,
+              let unit = fields[10][0], let phaseField = fields[12][0], let flags = fields[13][0]
         else { return nil }
 
-        let isNegative = fields[9].count > 1 && fields[9][1] == 1
-        let distance = Double(isNegative ? -magnitude : magnitude)
-        let multiplier = fields[10].count > 1 ? Double(fields[10][1]) / 1000 : nil
+        let distance = Double(sign == 1 ? -magnitude : magnitude)
+        var multiplier: Double?
+        if fields[10].count > 1 {
+            guard let thousandths = fields[10][1] else { return nil }
+            multiplier = Double(thousandths) / 1000
+        }
         let amount: MouseEvent.ScrollDelta.Amount
         switch unit {
         case 1: amount = .rows(distance / 120 * (multiplier ?? 3))
@@ -62,6 +65,11 @@ enum MouseReport {
             position: Position(x: x - 1, y: y - 1),
             modifiers: detailedModifiers(modifierField)
         )
+    }
+
+    /// A parameter, zero when left out. Rejects values too large to do arithmetic on.
+    private static func number(_ text: Substring) -> Int? {
+        text.isEmpty ? 0 : Int32(text).map(Int.init)
     }
 
     /// kitty sends one plus a bit field.

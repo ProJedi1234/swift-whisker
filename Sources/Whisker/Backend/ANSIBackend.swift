@@ -19,6 +19,8 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
     static let backgroundQuery = "\u{1b}]11;?\u{1b}\\"
     private var presentationEnabled = false
     private var reportsScrolling = false
+    /// Stays set after reporting turns off, because reports can still be on their way.
+    private var expectsLateReports = false
 
     public var renderMode: RenderMode = .fullscreen
 
@@ -155,6 +157,7 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
         reportsScrolling = enabled
         appendToBuffer(enabled ? ANSI.scrollReportingOn : ANSI.scrollReportingOff)
         if enabled {
+            expectsLateReports = true
             appendToBuffer(ANSI.smoothScrollQuery)
             appearanceReplyDeadline = ProcessInfo.processInfo.systemUptime + 0.05
         }
@@ -163,7 +166,6 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
 
     public func teardown() throws {
         var firstError: Error?
-        let wasReportingScrolling = reportsScrolling
 
         if presentationEnabled {
             if reportsAppearance {
@@ -189,7 +191,10 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
             presentationEnabled = false
         }
 
-        if rawModeEnabled, wasReportingScrolling { discardLateReports() }
+        if rawModeEnabled, expectsLateReports {
+            discardLateReports()
+            expectsLateReports = false
+        }
         if rawModeEnabled, var original = originalTermios {
             // Let TCSAFLUSH discard late replies while input is still raw. Unsupported
             // queries never answer, so only allow the remainder of the reply window.
