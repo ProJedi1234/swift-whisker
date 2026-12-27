@@ -199,6 +199,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full deep-dive.
 | `ZStack` | Overlapping layout |
 | `Spacer` | Flexible space |
 | `Divider` | Horizontal separator |
+| `ScrollView` | Vertical scrolling by trackpad, wheel or keyboard, pixel by pixel where the terminal supports it |
 | `Group` | Transparent grouping |
 | `ForEach` | Dynamic list of views |
 | `TextField` | Single-line text input |
@@ -218,11 +219,35 @@ field first, so a wrapped `TextField` only passes along keys it declines.
 Return `.handled` to consume a key, `.ignored` to let default handling such
 as focus traversal proceed.
 
+## Scrolling
+
+A `ScrollView` takes the height its siblings leave over and scrolls whatever doesn't fit:
+
+```swift
+VStack(alignment: .leading) {
+    Text("Messages").bold()
+    ScrollView {
+        ForEach(0..<messages.count) { index in
+            Text(messages[index])
+        }
+    }
+    Text("q  Quit")
+}
+```
+
+In terminals with kitty's [smooth scrolling protocol](https://github.com/kovidgoyal/kitty/blob/master/docs/smooth-scrolling-protocol.rst) (kitty 1.0 and its nightly builds), content follows the trackpad pixel by pixel, momentum included. Other terminals scroll by whole rows. Whisker asks the terminal at startup, so there is nothing to configure.
+
+- Page Up, Page Down, Home and End scroll while focus is on the scroll view or inside it, unless the focused control uses the key itself. Text fields use Home and End to move their cursor. The arrow keys scroll it when nothing inside can take focus.
+- Moving focus to a control that is out of sight scrolls it into view.
+- While a `ScrollView` is on screen, Whisker turns on mouse reporting, so selecting text needs the terminal's override key, usually Shift.
+- Inline apps leave the mouse to the terminal. Pass `maxHeight` there and scroll with the keyboard.
+- A scroll view moves by rows while another view is drawn over it, and when it sits inside a smooth one.
+
 ## Roadmap
 
 Whisker is at **v0.1.0**. The core architecture is in place. Here's what's next:
 
-- **Phase 2** — Picker, Toggle, Slider, ScrollView, TabView, NavigationStack
+- **Phase 2** — Picker, Toggle, Slider, TabView, NavigationStack
 - **Phase 3** — Tables, Markdown rendering, mouse support, themes
 - **Phase 4** — Swift Argument Parser integration, `@Observable` support, `.task {}` modifier
 
@@ -236,10 +261,11 @@ cd swift-whisker
 swift run Examples
 ```
 
-The default example is an inline form. Two fullscreen examples exercise incremental rendering:
+The default example is an inline form. Three fullscreen examples exercise incremental rendering:
 
 - `swift run Examples transfers` animates four simulated file transfers. Press Space to pause or resume, **d** to hide or restore the details, and **q** to quit. Resize the terminal while paused to check that the full view returns.
 - `swift run Examples label` edits a recording label with a live preview. Tab between fields, replace Tokyo with 東京, then use the arrow keys and Backspace to check cursor placement and trailing blanks. Press Esc to quit.
+- `swift run Examples scroll` shows two panes to scroll with the trackpad, wheel or keyboard. Tab switches panes and **q** quits.
 
 Fullscreen views repaint on entry, resize and resume. Between repaints Whisker writes only changed cells and erases removed content. Keep other output off the same terminal while a fullscreen app is running.
 

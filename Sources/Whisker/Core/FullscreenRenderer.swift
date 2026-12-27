@@ -3,13 +3,29 @@ struct FullscreenRenderer {
     private var previous: [Position: Cell] = [:]
     private(set) var size: Size?
     private var cursor: Position?
+    private var scrollRegions = ScrollRegionRenderer()
 
-    mutating func render(_ buffer: RenderBuffer, bounds: Size, backend: TerminalBackend, cursor target: Position?) {
+    mutating func render(
+        _ buffer: RenderBuffer,
+        regions: [ScrollRegion] = [],
+        bounds: Size,
+        backend: TerminalBackend,
+        cursor target: Position?
+    ) {
         let repaint = size != bounds
+        let scrolls = repaint ? !regions.isEmpty : scrollRegions.needsUpdate(regions)
+        // The terminal must never show a region after it moves but before its new rows are drawn.
+        if scrolls { backend.writeRaw(ANSI.synchronizedUpdateOn) }
         if repaint {
+            scrollRegions.removeAll(backend: backend)
             size = bounds
             previous.removeAll(keepingCapacity: true)
             backend.clearScreen()
+        }
+
+        if scrolls {
+            scrollRegions.reconcile(regions, backend: backend)
+            scrollRegions.update(regions, screen: &previous, backend: backend)
         }
 
         var frame: [Position: Cell] = [:]
@@ -32,7 +48,7 @@ struct FullscreenRenderer {
             guard previous[point] != cell || replayRows.contains(point.y) else { return nil }
             return RenderCommand(position: point, cell: cell)
         }
-        guard repaint || !removed.isEmpty || !changed.isEmpty || cursor != target else { return }
+        guard repaint || scrolls || !removed.isEmpty || !changed.isEmpty || cursor != target else { return }
         if !removed.isEmpty { backend.write(removed) }
         if !changed.isEmpty { backend.write(changed) }
         previous = frame
@@ -42,6 +58,7 @@ struct FullscreenRenderer {
             backend.setCursorVisible(target != nil)
         }
         cursor = target
+        if scrolls { backend.writeRaw(ANSI.synchronizedUpdateOff) }
         backend.flush()
     }
 

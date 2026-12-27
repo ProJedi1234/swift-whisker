@@ -37,6 +37,17 @@ if argument == "input" {
     }
 }
 
+struct RemovableScrollView: View {
+    @State var isShown = true
+
+    var body: some View {
+        VStack {
+            Button("remove") { isShown = false }
+            if isShown { ScrollView { Text("content") } }
+        }
+    }
+}
+
 struct AppearanceView: View {
     @Environment(\.colorScheme) var scheme
 
@@ -49,6 +60,10 @@ let mode: RenderMode = argument == "inline" ? .inline : .fullscreen
 let app: Application
 if argument == "appearance" {
     app = Application(mode: .inline) { AppearanceView() }
+} else if argument == "scroll" {
+    app = Application { ScrollView { ForEach(0..<200) { Text("scroll-ready \($0)") } } }
+} else if argument == "scroll-removed" {
+    app = Application { RemovableScrollView() }
 } else if argument == "mock" {
     app = Application(mode: mode, backend: TestBackend()) { Text("lifecycle-ready") }
 } else {

@@ -2,6 +2,7 @@ import Foundation
 
 final class NodeViewBuilder {
     var rootEnvironment = EnvironmentValues()
+    var scrollMetrics = ScrollMetrics()
 
     func buildNode(from view: any View, existing: Node? = nil) -> Node {
         let node = Node(viewType: type(of: view))
@@ -148,6 +149,9 @@ final class NodeViewBuilder {
             return true
         } else if let zstack = view as? any _ZStackProtocol {
             buildZStackNode(node, content: zstack._content, alignment: zstack._alignment, existing: existing)
+            return true
+        } else if let scrollView = view as? any _ScrollViewProtocol {
+            buildScrollViewNode(node, scrollView: scrollView, existing: existing)
             return true
         } else if let forEach = view as? any _ForEachProtocol {
             buildForEachNode(node, forEach: forEach, existing: existing)

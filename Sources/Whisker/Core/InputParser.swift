@@ -31,6 +31,7 @@ struct InputParser {
 
     private(set) var reportedScheme: ColorScheme?
     private(set) var backgroundScheme: ColorScheme?
+    private(set) var smoothScrollSupport = SmoothScrollSupport()
     private var buffer: [UInt8] = []
     private var pasteBuffer: [UInt8]?
     /// True after `pasteBuffer` hits `maxPasteByteCount`; remaining paste bytes are dropped.
@@ -63,14 +64,22 @@ struct InputParser {
             buffer.removeAll(keepingCapacity: true)
             nextDeadline = nil
         }
-        return buffer.count == 1 ? [.key(KeyEvent(key: .escape))] : incompleteBackgroundEvents()
+        return buffer.count == 1 ? [.key(KeyEvent(key: .escape))] : incompleteReplyEvents()
     }
 
-    private static let backgroundPrefix = "\u{1b}]11;rgb:".utf8
+    private static let backgroundPrefix = Array("\u{1b}]11;rgb:".utf8)
+    private static let smoothScrollPrefix = Array("\u{1b}]2254;".utf8)
 
-    private func incompleteBackgroundEvents() -> [TerminalEvent] {
+    /// The reply the buffer holds, or could still turn into.
+    private var replyPrefix: [UInt8]? {
+        [Self.backgroundPrefix, Self.smoothScrollPrefix].first {
+            buffer.starts(with: $0) || $0.starts(with: buffer)
+        }
+    }
+
+    private func incompleteReplyEvents() -> [TerminalEvent] {
         // A partial prefix may still be Alt-] followed by ordinary text.
-        guard buffer.count < Self.backgroundPrefix.count else { return [] }
+        guard let prefix = replyPrefix, buffer.count < prefix.count else { return [] }
         var events: [TerminalEvent] = [.key(KeyEvent(key: .char("]"), modifiers: .alt))]
         if buffer.count > 2, let text = String(bytes: buffer.dropFirst(2), encoding: .utf8) {
             events.append(.text(text))
@@ -104,7 +113,7 @@ struct InputParser {
 
         if buffer.starts(with: [0x1b, 0x5d]) {
             // A partial reply must never become an Escape key on EOF.
-            events.append(contentsOf: incompleteBackgroundEvents())
+            events.append(contentsOf: incompleteReplyEvents())
         } else if buffer[0] == 0x1b {
             events.append(.key(KeyEvent(key: .escape)))
             // A truncated CSI sequence is terminal protocol data, not user text.
@@ -216,7 +225,7 @@ struct InputParser {
             return true
         }
 
-        if buffer[1] == UInt8(ascii: "]"), parseBackground(at: now) {
+        if buffer[1] == UInt8(ascii: "]"), parseReply(at: now) {
             return nextDeadline == nil
         }
 
@@ -254,19 +263,17 @@ struct InputParser {
         }
     }
 
-    private mutating func parseBackground(at now: ContinuousClock.Instant) -> Bool {
-        let prefix = Self.backgroundPrefix
-        guard buffer.starts(with: prefix) || prefix.starts(with: buffer) else { return false }
-        // OSC 11 replies end in BEL or ST and may span multiple reads.
+    private mutating func parseReply(at now: ContinuousClock.Instant) -> Bool {
+        guard let prefix = replyPrefix else { return false }
+        // OSC replies end in BEL or ST and may span multiple reads.
         for index in buffer.indices.dropFirst(prefix.count).prefix(64) {
             let byte = buffer[index]
             guard byte == 7 || byte == 0x1b else { continue }
             if byte == 0x1b && index + 1 == buffer.count { break }
             let isST = byte == 0x1b && buffer[index + 1] == 0x5c
             if byte == 7 || isST {
-                if let rgb = String(bytes: buffer[prefix.count..<index], encoding: .utf8),
-                   let scheme = ColorScheme.background(rgb) {
-                    backgroundScheme = scheme
+                if let body = String(bytes: buffer[prefix.count..<index], encoding: .utf8) {
+                    acceptReply(body, prefix: prefix)
                 }
                 buffer.removeFirst(index + (isST ? 2 : 1))
             } else {
@@ -280,6 +287,14 @@ struct InputParser {
             nextDeadline = now.advanced(by: buffer.count == 2 ? escapeTimeout : .milliseconds(500))
         }
         return true
+    }
+
+    private mutating func acceptReply(_ body: String, prefix: [UInt8]) {
+        if prefix == Self.backgroundPrefix {
+            backgroundScheme = ColorScheme.background(body) ?? backgroundScheme
+        } else {
+            smoothScrollSupport.accept(body)
+        }
     }
 
     private func csiFinalIndex() -> Int? {
@@ -353,6 +368,11 @@ struct InputParser {
         let final = sequence.last!
         let parameterBytes = sequence.dropFirst(2).dropLast()
         let parameters = String(decoding: parameterBytes, as: UTF8.self)
+
+        if final == UInt8(ascii: "M"), let marker = parameters.first, marker == "<" || marker == ">" {
+            let report = parameters.dropFirst()
+            return (marker == "<" ? MouseReport.sgr(report) : MouseReport.detailed(report)).map { .mouse($0) }
+        }
 
         let key: Key?
         switch final {

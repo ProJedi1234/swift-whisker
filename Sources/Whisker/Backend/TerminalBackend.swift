@@ -56,15 +56,32 @@ public struct MouseEvent: Sendable {
         case press(MouseButton)
         case release(MouseButton)
         case move
-        case scroll(ScrollDirection)
+        case scroll(ScrollDelta)
     }
 
     public enum MouseButton: Sendable {
         case left, middle, right
     }
 
-    public enum ScrollDirection: Sendable {
-        case up, down
+    /// How far and in which part of a gesture the pointer scrolled. Positive
+    /// amounts move towards the end of the content.
+    public struct ScrollDelta: Equatable, Sendable {
+        public enum Amount: Equatable, Sendable {
+            case rows(Double)
+            case pixels(Double)
+        }
+
+        public enum Phase: Equatable, Sendable {
+            /// The device or terminal doesn't report gestures.
+            case none
+            /// Fingers started moving, or came to rest and may start.
+            case began
+            /// Fingers are moving, or momentum carries on after they lifted.
+            case continued
+        }
+
+        public let amount: Amount
+        public let phase: Phase
     }
 
     public let kind: Kind

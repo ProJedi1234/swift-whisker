@@ -154,6 +154,8 @@ struct FormView: View {
 switch CommandLine.arguments.dropFirst().first {
 case "transfers":
     try Application { TransferDemo() }.run()
+case "scroll":
+    try Application { ScrollDemo() }.run()
 case "label":
     try Application { LabelDemo() }.run()
 default:
