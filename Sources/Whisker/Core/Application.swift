@@ -30,8 +30,9 @@ public final class Application {
     private var lastReportedScheme: ColorScheme?
     private var inputParser: InputParser
     var smoothScrollRegionLimit: Int { inputParser.smoothScrollSupport.regionLimit }
-    /// The scroll view that the current trackpad gesture is moving.
     var scrollGesture: ScrollGesture?
+    /// The terminal size the tree was laid out for. The root's own frame can be smaller.
+    private var layoutSize = Size.zero
     private let inputClock = ContinuousClock()
     /// Number of animated views (e.g. `ActivityIndicator`) in the current tree.
     /// When non-zero, the run loop keeps scheduling redraws.
@@ -399,6 +400,7 @@ public final class Application {
         rootNode = viewBuilder.buildNode(from: view, existing: oldRoot)
 
         let terminalSize = backend.size
+        layoutSize = terminalSize
         if let root = rootNode {
             switch backend.renderMode {
             case .fullscreen:
@@ -445,7 +447,7 @@ public final class Application {
 
         switch backend.renderMode {
         case .fullscreen:
-            let bounds = root.frame.size
+            let bounds = layoutSize
             fullscreenRenderer.render(
                 buffer,
                 regions: usableRegions(in: buffer, bounds: bounds),

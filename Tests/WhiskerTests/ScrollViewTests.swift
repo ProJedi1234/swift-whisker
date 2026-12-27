@@ -86,7 +86,9 @@ final class ScrollViewTests: XCTestCase {
     }
 
     func testMaxHeightLimitsAFullscreenRoot() {
-        let (_, backend) = app(height: 5) { ScrollView(maxHeight: 3, showsIndicators: false) { numbered(9) } }
+        let (app, backend) = app(height: 5) { ScrollView(maxHeight: 3, showsIndicators: false) { numbered(9) } }
+        // The run loop lays out again whenever these differ.
+        XCTAssertEqual(app.fullscreenRenderer.size, backend.size)
         XCTAssertEqual(backend.allText().trimmingCharacters(in: .whitespacesAndNewlines), "row 0\nrow 1\nrow 2")
     }
 
@@ -176,10 +178,14 @@ final class ScrollViewTests: XCTestCase {
                 ScrollView(showsIndicators: false) { numbered(20, "b") }
             }
         }
-        XCTAssertTrue(scroll(app, .pixels(20), phase: .began))
-        showsFirst = false
-        app.rebuild()
-        for _ in 0..<3 { XCTAssertFalse(scroll(app, .pixels(20), phase: .continued)) }
+        for distance in [20.0, 0] {
+            showsFirst = true
+            app.rebuild()
+            XCTAssertEqual(scroll(app, .pixels(distance), phase: .began), distance > 0)
+            showsFirst = false
+            app.rebuild()
+            for _ in 0..<3 { XCTAssertFalse(scroll(app, .pixels(20), phase: .continued)) }
+        }
         XCTAssertEqual(backend.text(atLine: 0), "b 0")
         XCTAssertTrue(scroll(app, .pixels(20), phase: .began))
         XCTAssertEqual(backend.text(atLine: 0), "b 1")

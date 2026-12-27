@@ -1,9 +1,8 @@
 /// One trackpad gesture, from the first touch to the end of its momentum.
 struct ScrollGesture {
-    let origin: Position
-    /// The view it scrolls, known once it first moves. Holding on to the state
-    /// keeps a removed view's gesture from moving to a neighbour.
-    var target: ScrollState?
+    /// The scroll views under the pointer when it began, then only the one it moved.
+    /// Holding on to them keeps a removed view's gesture from moving to a neighbour.
+    var candidates: [ScrollState]
 }
 
 extension Application {
@@ -30,9 +29,9 @@ extension Application {
 
     func handleMouse(_ event: MouseEvent) -> Bool {
         guard case .scroll(let delta) = event.kind else { return false }
-        var gesture = ScrollGesture(origin: event.position)
-        if delta.phase == .continued, let scrollGesture { gesture = scrollGesture }
-        scrollGesture = delta.phase == .none ? nil : gesture
+        let gesture = delta.phase == .continued ? scrollGesture : nil
+        let candidates = gesture?.candidates ?? scrollStates(at: event.position)
+        scrollGesture = delta.phase == .none ? nil : ScrollGesture(candidates: candidates)
 
         let isForward: Bool
         switch delta.amount {
@@ -43,9 +42,9 @@ extension Application {
 
         // A gesture and its momentum stay with the view they started on, even if
         // the pointer drifts off it.
-        let target = gesture.target.map(scrollNode(for:)) ?? scrollNode(at: gesture.origin, isForward: isForward)
-        guard let node = target, let state = node[.scrollState] else { return false }
-        scrollGesture?.target = state
+        guard let node = scrollNode(among: candidates, isForward: isForward),
+              let state = node[.scrollState] else { return false }
+        scrollGesture?.candidates = [state]
 
         let pixels: Double
         switch delta.amount {
@@ -57,23 +56,22 @@ extension Application {
         return true
     }
 
-    private func scrollNode(for state: ScrollState) -> Node? {
-        var found: Node?
+    private func scrollStates(at position: Position) -> [ScrollState] {
+        var states: [ScrollState] = []
         rootNode?.traverse { node in
-            if node[.scrollState] === state { found = node }
+            if let state = node[.scrollState], node.frame.contains(position),
+               node.isVisibleInScrollViews(at: position) { states.append(state) }
         }
-        return found
+        return states
     }
 
-    /// The innermost scroll view under `position` that can still move that way.
-    private func scrollNode(at position: Position, isForward: Bool) -> Node? {
+    /// The innermost of `states` still on screen that can move that way.
+    private func scrollNode(among states: [ScrollState], isForward: Bool) -> Node? {
         var hit: Node?
         rootNode?.traverse { node in
             // Later nodes are deeper or drawn on top.
-            if let state = node[.scrollState], node.frame.contains(position),
-               node.isVisibleInScrollViews(at: position) {
-                if state.canScroll(by: isForward ? 1 : -1) { hit = node }
-            }
+            if let state = node[.scrollState], states.contains(where: { $0 === state }),
+               state.canScroll(by: isForward ? 1 : -1) { hit = node }
         }
         return hit
     }

@@ -176,6 +176,11 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
                 appendToBuffer(ANSI.scrollReportingOff)
                 reportsScrolling = false
             }
+            if expectsLateReports {
+                // Before the shell's screen returns, so nobody types at a prompt that isn't listening.
+                discardLateReports()
+                expectsLateReports = false
+            }
             appendToBuffer(ANSI.bracketedPasteOff)
             appendToBuffer(ANSI.cursorShow)
 
@@ -191,10 +196,6 @@ public final class ANSIBackend: TerminalBackend, @unchecked Sendable {
             presentationEnabled = false
         }
 
-        if rawModeEnabled, expectsLateReports {
-            discardLateReports()
-            expectsLateReports = false
-        }
         if rawModeEnabled, var original = originalTermios {
             // Let TCSAFLUSH discard late replies while input is still raw. Unsupported
             // queries never answer, so only allow the remainder of the reply window.

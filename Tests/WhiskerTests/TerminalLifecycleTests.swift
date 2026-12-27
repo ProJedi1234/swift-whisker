@@ -92,9 +92,11 @@ final class TerminalLifecycleTests: XCTestCase {
         _ = try readUntil("\u{1b}[", from: fixture.controller)
 
         XCTAssertEqual(kill(fixture.pid, SIGTERM), 0)
-        output = try readUntil("\u{1b}[?1049l", from: fixture.controller)
+        output = try readUntil(ANSI.deviceAttributesQuery, from: fixture.controller)
         XCTAssertTrue(output.contains(ANSI.scrollReportingOff))
+        XCTAssertFalse(output.contains(ANSI.alternateScreenOff))
         try writeInput("\u{1b}[?62c", to: fixture.controller)
+        _ = try readUntil(ANSI.alternateScreenOff, from: fixture.controller)
         try assertCookedMode(fixture.controller)
     }
 
@@ -117,7 +119,7 @@ final class TerminalLifecycleTests: XCTestCase {
     private func assertLateReportsAreDiscarded(_ fixture: Fixture) throws {
         // Suspending leaves through the same teardown as quitting, but keeps the PTY open.
         XCTAssertEqual(kill(fixture.pid, SIGTSTP), 0)
-        _ = try readUntil(ANSI.alternateScreenOff, from: fixture.controller)
+        _ = try readUntil(ANSI.deviceAttributesQuery, from: fixture.controller)
 
         // A slow link delivers momentum well after the app asked it to stop.
         for _ in 0..<4 {
@@ -127,6 +129,7 @@ final class TerminalLifecycleTests: XCTestCase {
         try writeInput("\u{1b}[?62;22", to: fixture.controller)
         usleep(20_000)
         try writeInput("c", to: fixture.controller)
+        _ = try readUntil(ANSI.alternateScreenOff, from: fixture.controller)
         guard try assertCookedMode(fixture.controller) else { return }
 
         try writeInput("ls\n", to: fixture.controller)
